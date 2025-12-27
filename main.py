@@ -143,16 +143,16 @@ info = pygame.display.Info()
 WIN = pygame.display.set_mode((WIDTH, HEIGHT))
 
 background_82 = pygame.image.load("images/tron_82_grid_background.png")
-background_82 = pygame.transform.scale(background_82, (WIDTH, HEIGHT))
+background_82 = pygame.transform.smoothscale(background_82, (WIDTH, HEIGHT))
 
 legacy_background = pygame.image.load("images/tron_legacy_grid.png")
-legacy_background = pygame.transform.scale(legacy_background, (WIDTH, HEIGHT))
+legacy_background = pygame.transform.smoothscale(legacy_background, (WIDTH, HEIGHT))
 
 ares_background = pygame.image.load("images/tron_ares_grid.png")
-ares_background = pygame.transform.scale(ares_background, (WIDTH, HEIGHT))
+ares_background = pygame.transform.smoothscale(ares_background, (WIDTH, HEIGHT))
 
 reconfigured_background = pygame.image.load("images/tron_reconfigured_grid.png")
-reconfigured_background = pygame.transform.scale(reconfigured_background, (WIDTH, HEIGHT))
+reconfigured_background = pygame.transform.smoothscale(reconfigured_background, (WIDTH, HEIGHT))
 
 pygame.display.set_caption("TRON Lightcycles")
 
@@ -218,22 +218,22 @@ reconfigured_scale_factor = .045
 reconfigured_width = int(green_reconfigured_big.get_width() * reconfigured_scale_factor)
 reconfigured_height = int(green_reconfigured_big.get_height() * reconfigured_scale_factor)
 
-blue_82_sprite = pygame.transform.scale(blue_82_big, (width_82, height_82))
+blue_82_sprite = pygame.transform.smoothscale(blue_82_big, (width_82, height_82))
 blue_82_mask = pygame.mask.from_surface(blue_82_sprite)
-orange_82_sprite = pygame.transform.scale(orange_82_big, (width_82, height_82))
+orange_82_sprite = pygame.transform.smoothscale(orange_82_big, (width_82, height_82))
 orange_82_mask = pygame.mask.from_surface(orange_82_sprite)
 
-blue_legacy_sprite = pygame.transform.scale(blue_legacy_big, (legacy_width, legacy_height))
+blue_legacy_sprite = pygame.transform.smoothscale(blue_legacy_big, (legacy_width, legacy_height))
 blue_legacy_mask = pygame.mask.from_surface(blue_legacy_sprite)
-orange_legacy_sprite = pygame.transform.scale(orange_legacy_big, (legacy_width, legacy_height))
+orange_legacy_sprite = pygame.transform.smoothscale(orange_legacy_big, (legacy_width, legacy_height))
 orange_legacy_mask = pygame.mask.from_surface(orange_legacy_sprite)
 
-red_ares_sprite = pygame.transform.scale(red_ares_big, (legacy_width, legacy_height))
+red_ares_sprite = pygame.transform.smoothscale(red_ares_big, (legacy_width, legacy_height))
 red_ares_mask = pygame.mask.from_surface(red_ares_sprite)
 
-green_reconfigured_sprite = pygame.transform.scale(green_reconfigured_big, (reconfigured_width, reconfigured_height))
+green_reconfigured_sprite = pygame.transform.smoothscale(green_reconfigured_big, (reconfigured_width, reconfigured_height))
 green_reconfigured_mask = pygame.mask.from_surface(green_reconfigured_sprite)
-yellow_reconfigured_sprite = pygame.transform.scale(yellow_reconfigured_big, (reconfigured_width, reconfigured_height))
+yellow_reconfigured_sprite = pygame.transform.smoothscale(yellow_reconfigured_big, (reconfigured_width, reconfigured_height))
 yellow_reconfigured_mask = pygame.mask.from_surface(yellow_reconfigured_sprite)
 
 # Create bike instances
@@ -243,6 +243,7 @@ player2 = ""
 clock = pygame.time.Clock()
 
 show_debug_hitboxes = False
+show_collision_hitbox = False
 
 tron_font = os.path.join("fonts", "TRON.ttf")
 

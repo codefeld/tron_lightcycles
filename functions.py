@@ -18,24 +18,48 @@ def blit_bike_with_front_at(screen, sprite, pos_back, dir_vector, back_margin=0)
 	# Original sprite dimensions
 	w = sprite.get_width()
 
-	# pos_back is the top-left of the trail block, so offset to center of 5x5 block
-	# BLOCK_SIZE is 5, so center is at +2 (accounting for 0-indexed pixels: 0,1,2,3,4 -> center at 2)
-	back_center_x = pos_back[0] + 2
-	back_center_y = pos_back[1] + 2
+	# PIVOT POINT: This is where the bike rotates from - the center of the 5x5 trail block
+	# This point MUST stay fixed as the bike rotates
+	pivot_x = pos_back[0] + 2
+	pivot_y = pos_back[1] + 2
 
-	# Vector from back to center (unrotated)
-	local_center = pygame.math.Vector2((w/2 - back_margin, 0))
-
-	# Rotate that vector
-	rotated_center = local_center.rotate(-angle_deg)
-
-	# Compute where the sprite's center should be
-	center_x = back_center_x + rotated_center.x
-	center_y = back_center_y + rotated_center.y
-
-	# Rotate the sprite
+	# Rotate the sprite first
 	rotated_sprite = pygame.transform.rotate(sprite, angle_deg)
-	bike_rect = rotated_sprite.get_rect(center=(center_x, center_y))
+
+	# The pivot should be at the back edge of the ORIGINAL (unrotated) sprite
+	# In the original sprite's local coordinates (before rotation):
+	#   - back edge is at x=back_margin from the left
+	#   - center vertically is at y=sprite_height/2
+	original_pivot_local_x = back_margin
+	original_pivot_local_y = sprite.get_height() / 2
+
+	# After rotation, where does this point end up in the rotated sprite's coordinate system?
+	# We need to calculate where (original_pivot_local_x, original_pivot_local_y) ends up
+	# after rotating by angle_deg around the original sprite's center
+
+	# Original sprite center
+	orig_center_x = w / 2
+	orig_center_y = sprite.get_height() / 2
+
+	# Vector from original center to pivot point (in original sprite coords)
+	dx_to_pivot = original_pivot_local_x - orig_center_x
+	dy_to_pivot = original_pivot_local_y - orig_center_y
+
+	# Rotate this vector
+	pivot_vec = pygame.math.Vector2(dx_to_pivot, dy_to_pivot)
+	rotated_pivot_vec = pivot_vec.rotate(-angle_deg)
+
+	# In the rotated sprite, the pivot is at rotated_center + rotated_pivot_vec
+	rotated_center_x = rotated_sprite.get_width() / 2
+	rotated_center_y = rotated_sprite.get_height() / 2
+
+	pivot_in_rotated_x = rotated_center_x + rotated_pivot_vec.x
+	pivot_in_rotated_y = rotated_center_y + rotated_pivot_vec.y
+
+	# Now position the rotated sprite so that pivot_in_rotated aligns with (pivot_x, pivot_y)
+	bike_rect = rotated_sprite.get_rect()
+	bike_rect.x = pivot_x - pivot_in_rotated_x
+	bike_rect.y = pivot_y - pivot_in_rotated_y
 
 	# Draw the rotated sprite
 	screen.blit(rotated_sprite, bike_rect)
@@ -54,6 +78,192 @@ def get_front_pos(pos_back, dir_vector, sprite_width=None, back_margin=4):
 	front_x = pos_back[0] + nx * length
 	front_y = pos_back[1] + ny * length
 	return [front_x, front_y]
+
+def get_trail_start_pos(pos_back, dir_vector, back_margin=0):
+	"""Calculate where the trail should start - at the visual back edge of the bike.
+
+	The trail should connect to the actual back edge of the rotated bike sprite,
+	not just at pos+2 (which is the pivot point for rotation).
+
+	Args:
+		pos_back: [x, y] position (top-left of 5x5 trail block)
+		dir_vector: [dx, dy] direction the bike is facing
+		back_margin: How far from the back edge (default 0)
+
+	Returns:
+		[x, y] position where the trail should start (the visual back edge)
+	"""
+	# The pivot point is at the center of the 5x5 block
+	pivot_x = pos_back[0] + 2
+	pivot_y = pos_back[1] + 2
+
+	# The bike extends backward from the pivot by back_margin pixels in the opposite direction
+	# Since the bike faces in dir_vector direction, the back is in the opposite direction
+	dx, dy = dir_vector
+	mag = math.hypot(dx, dy)
+	if mag == 0:
+		return [pivot_x, pivot_y]
+
+	# Normalize direction
+	nx, ny = dx / mag, dy / mag
+
+	# The back edge is back_margin pixels behind the pivot, in the opposite direction of travel
+	back_x = pivot_x - nx * back_margin
+	back_y = pivot_y - ny * back_margin
+
+	return [back_x, back_y]
+
+def check_turn_collision(bike, old_dir, new_dir, other_bike, sprite_width, sprite_height, back_margin=4):
+	"""Check if turning would cause the bike to sweep through any obstacles.
+
+	When a bike turns, its front end swings around the pivot point. This function
+	checks intermediate angles during the turn to ensure the bike doesn't pass
+	through any trails or obstacles during the sweep.
+
+	Args:
+		bike: The bike that's turning
+		old_dir: Current direction vector
+		new_dir: New direction vector after turn
+		other_bike: The other bike to check collisions against
+		sprite_width: Width of the bike sprite
+		sprite_height: Height of the bike sprite
+		back_margin: Back margin for collision detection
+
+	Returns:
+		True if turn would cause collision, False otherwise
+	"""
+	import math
+
+	# Calculate angles for old and new directions
+	old_angle = math.degrees(math.atan2(-old_dir[1], old_dir[0]))
+	new_angle = math.degrees(math.atan2(-new_dir[1], new_dir[0]))
+
+	# Normalize angles to 0-360
+	old_angle = old_angle % 360
+	new_angle = new_angle % 360
+
+	# Calculate angle difference (shortest path)
+	angle_diff = new_angle - old_angle
+	if angle_diff > 180:
+		angle_diff -= 360
+	elif angle_diff < -180:
+		angle_diff += 360
+
+	# Check several intermediate angles during the turn (sweep test)
+	num_checks = max(3, int(abs(angle_diff) / 15))  # Check every ~15 degrees
+
+	for i in range(1, num_checks):
+		t = i / num_checks
+		intermediate_angle = old_angle + angle_diff * t
+
+		# Convert angle back to direction vector
+		rad = math.radians(intermediate_angle)
+		test_dir = [math.cos(rad), -math.sin(rad)]
+
+		# Temporarily set the direction to test collision
+		original_dir = bike.dir
+		bike.dir = test_dir
+
+		# Use existing collision detection
+		from functions import step_move_player
+		# Check if this intermediate position would collide
+		# by testing the current position with the intermediate direction
+		collision_result = would_collide_at_pos(bike, bike.pos[0], bike.pos[1], other_bike, sprite_width, sprite_height, back_margin)
+
+		# Restore original direction
+		bike.dir = original_dir
+
+		if collision_result:
+			return True
+
+	return False
+
+def would_collide_at_pos(bike, test_x, test_y, other_bike, sprite_width, sprite_height, back_margin=4):
+	"""Check if a bike at a specific position would collide."""
+	# This is a simplified version of the collision check from would_collide
+	# Calculate body center using the SAME logic as blit_bike_with_front_at
+	back_center_x = test_x + 2
+	back_center_y = test_y + 2
+
+	# Calculate rotation angle
+	rad = math.atan2(-bike.dir[1], bike.dir[0])
+	angle_deg = math.degrees(rad)
+
+	# Vector from back to center
+	local_center = pygame.math.Vector2((sprite_width/2 - back_margin, 0))
+	rotated_center = local_center.rotate(-angle_deg)
+
+	body_center_x = back_center_x + rotated_center.x
+	body_center_y = back_center_y + rotated_center.y
+
+	# Check wall collisions
+	if bike.mask is not None:
+		rotated_sprite = pygame.transform.rotate(bike.sprite, angle_deg)
+		rotated_mask = pygame.mask.from_surface(rotated_sprite)
+		bike_rect = rotated_sprite.get_rect(center=(body_center_x, body_center_y))
+
+		if bike_rect.left < 0 or bike_rect.right > WIDTH or bike_rect.top < 0 or bike_rect.bottom > HEIGHT:
+			return True
+
+	# Create AABB for quick rejection
+	bike_aabb_broad = pygame.Rect(0, 0, sprite_width + 20, sprite_height + 20)
+	bike_aabb_broad.center = (body_center_x, body_center_y)
+
+	# Check trail collisions
+	TRAIL_SAFETY_MARGIN = 50
+	for trail_pos in other_bike.trail:
+		trail_top_left_x = trail_pos[0] - 2
+		trail_top_left_y = trail_pos[1] - 2
+		trail_rect = pygame.Rect(trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE)
+		if bike_aabb_broad.colliderect(trail_rect):
+			if check_mask_collision_with_rect(bike, trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE, sprite_width, test_pos=(test_x, test_y)):
+				return True
+
+	# Check own trail
+	own_trail_to_check = bike.trail[:-TRAIL_SAFETY_MARGIN] if len(bike.trail) > TRAIL_SAFETY_MARGIN else []
+	for trail_pos in own_trail_to_check:
+		trail_top_left_x = trail_pos[0] - 2
+		trail_top_left_y = trail_pos[1] - 2
+		trail_rect = pygame.Rect(trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE)
+		if bike_aabb_broad.colliderect(trail_rect):
+			if check_mask_collision_with_rect(bike, trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE, sprite_width, test_pos=(test_x, test_y)):
+				return True
+
+	# Check obstacles
+	for obs in obstacles:
+		obs_rect = pygame.Rect(obs.x, obs.y, obs.size, obs.size)
+		if bike_aabb_broad.colliderect(obs_rect):
+			if check_mask_collision_with_rect(bike, obs.x, obs.y, obs.size, obs.size, sprite_width, test_pos=(test_x, test_y)):
+				return True
+
+	return False
+
+def adjust_pos_for_turn(old_pos, old_dir, new_dir, sprite_width, back_margin=0):
+	"""Keep pos_back unchanged to maintain back pivot point when turning.
+
+	When a bike turns, we want the back corner (pivot point) to stay COMPLETELY FIXED in space.
+	The pivot point should NOT MOVE AT ALL - it stays at the exact same world coordinates.
+
+	The key insight: blit_bike_with_front_at() calculates back_center = pos_back + 2,
+	and then rotates the sprite around that back_center using the direction vector.
+	Since the rotation happens automatically based on dir_vector, we don't need to
+	adjust pos_back at all - we just keep it fixed!
+
+	Args:
+		old_pos: Current [x, y] position (top-left of 5x5 trail block)
+		old_dir: Current direction vector [dx, dy] (unused - kept for API compatibility)
+		new_dir: New direction vector [dx, dy] after turn (unused - kept for API compatibility)
+		sprite_width: Width of the bike sprite (unused - kept for API compatibility)
+		back_margin: How far from the back edge to place the pivot (unused - kept for API compatibility)
+
+	Returns:
+		The SAME position - unchanged - to keep the pivot point COMPLETELY STATIONARY
+	"""
+	# The rendering function blit_bike_with_front_at() already handles rotation correctly.
+	# It calculates back_center = pos_back + 2 (the pivot point)
+	# Then rotates the sprite around that back_center based on dir_vector
+	# So we simply return pos_back unchanged to keep the pivot stationary!
+	return old_pos
 
 def reset_sprites():
 	"""Reset bike positions and trails for a new round."""
@@ -127,12 +337,16 @@ def reset_sprites():
 	player1.pos = p1_start[1]
 	player1.reset_trail()
 	player1.reset_status()
+	# Add initial trail point at the pivot (center of starting block)
+	trail_pos = get_trail_start_pos(player1.pos, player1.dir); player1.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
 
 	# Set player 2 position and direction
 	player2.dir = p2_start[0]
 	player2.pos = p2_start[1]
 	player2.reset_trail()
 	player2.reset_status()
+	# Add initial trail point at the pivot (center of starting block)
+	trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
 
 def main_menu():
 	global p1_wins, p2_wins, match_over, single_player, font, small_font, message_color, current_track
@@ -221,10 +435,10 @@ def main_menu():
 				lightcycle_img = pygame.image.load("images/lightcycle_text.png")
 				logo_width = 600
 				logo_height = int(tron_logo_img.get_height() * (logo_width / tron_logo_img.get_width()))
-				tron_title = pygame.transform.scale(tron_logo_img, (logo_width, logo_height))
+				tron_title = pygame.transform.smoothscale(tron_logo_img, (logo_width, logo_height))
 				subtitle_width = 550
 				subtitle_height = int(lightcycle_img.get_height() * (subtitle_width / lightcycle_img.get_width()))
-				lightcycles_title = pygame.transform.scale(lightcycle_img, (subtitle_width, subtitle_height))
+				lightcycles_title = pygame.transform.smoothscale(lightcycle_img, (subtitle_width, subtitle_height))
 		elif theme == "RECONFIGURED":
 			# Load and display the TRON logo image
 			tron_logo_path = Path("images/tron_reconfigured_logo.png")
@@ -232,7 +446,7 @@ def main_menu():
 				tron_logo_img = pygame.image.load("images/tron_reconfigured_logo.png")
 				logo_width = 650
 				logo_height = int(tron_logo_img.get_height() * (logo_width / tron_logo_img.get_width()))
-				tron_title = pygame.transform.scale(tron_logo_img, (logo_width, logo_height))
+				tron_title = pygame.transform.smoothscale(tron_logo_img, (logo_width, logo_height))
 		elif theme == "UPRISING":
 			# Load and display the TRON logo image
 			tron_logo_path = Path("images/tron_uprising_logo.png")
@@ -242,10 +456,10 @@ def main_menu():
 				lightcycle_img = pygame.image.load("images/lightcycle_text_legacy.png")
 				logo_width = 600
 				logo_height = int(tron_logo_img.get_height() * (logo_width / tron_logo_img.get_width()))
-				tron_title = pygame.transform.scale(tron_logo_img, (logo_width, logo_height))
+				tron_title = pygame.transform.smoothscale(tron_logo_img, (logo_width, logo_height))
 				subtitle_width = 550
 				subtitle_height = int(lightcycle_img.get_height() * (subtitle_width / lightcycle_img.get_width()))
-				lightcycles_title = pygame.transform.scale(lightcycle_img, (subtitle_width, subtitle_height))
+				lightcycles_title = pygame.transform.smoothscale(lightcycle_img, (subtitle_width, subtitle_height))
 			else:
 				# Fallback to text if image doesn't exist
 				large_font = pygame.font.Font(tron_font, 100)
@@ -256,7 +470,7 @@ def main_menu():
 			lightcycle_img = pygame.image.load("images/lightcycle_text_legacy.png")
 			subtitle_width = 550
 			subtitle_height = int(lightcycle_img.get_height() * (subtitle_width / lightcycle_img.get_width()))
-			lightcycles_title = pygame.transform.scale(lightcycle_img, (subtitle_width, subtitle_height))
+			lightcycles_title = pygame.transform.smoothscale(lightcycle_img, (subtitle_width, subtitle_height))
 		elif theme == "ARES":
 			large_font = pygame.font.Font(tron_ares, 150)
 			tron_title = large_font.render("TRON", True, message_color)
@@ -801,7 +1015,10 @@ def check_rect_collision_with_trails(bike_rect, trail1, trail2):
 	for trail in [trail1, trail2]:
 		for trail_pos in trail:
 			# Create a rectangle for the trail block (BLOCK_SIZE x BLOCK_SIZE)
-			trail_rect = pygame.Rect(trail_pos[0], trail_pos[1], BLOCK_SIZE, BLOCK_SIZE)
+			# Trail positions are stored as pivot (center), convert to top-left
+			trail_top_left_x = trail_pos[0] - 2
+			trail_top_left_y = trail_pos[1] - 2
+			trail_rect = pygame.Rect(trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE)
 
 			# Check if the bike's bounding box intersects the trail block
 			if bike_rect.colliderect(trail_rect):
@@ -1093,47 +1310,25 @@ def check_mask_collision_with_rect(bike, rect_x, rect_y, rect_width, rect_height
 	# Calculate offset between the bike mask and rectangle mask
 	offset = (int(rect_x - bike_rect.left), int(rect_y - bike_rect.top))
 
-	# Normalize direction vector to determine bike orientation
-	nx, ny = dx / mag, dy / mag
+	# Check if masks overlap at the current position
+	overlap = rotated_mask.overlap(rect_mask, offset)
+	if overlap is not None:
+		return True
 
-	# Check if bike is facing up or down (moving vertically)
-	if abs(ny) > abs(nx):
-		# The problem: when bikes face up/down and hit the SIDE of a trail,
-		# mask.overlap() only detects collision when the bike has penetrated
-		# all the way through to the FAR edge of the trail block (5 pixels).
-		#
-		# Solution: Check multiple offset positions to detect collision earlier.
-		# We check in a grid pattern to catch side collisions before penetration.
+	# Also check adjacent positions to prevent tunneling
+	# This catches collisions that might be missed due to discrete pixel stepping
+	adjacent_checks = [
+		(offset[0] - 1, offset[1]),     # Check 1 pixel left
+		(offset[0] + 1, offset[1]),     # Check 1 pixel right
+		(offset[0], offset[1] - 1),     # Check 1 pixel up
+		(offset[0], offset[1] + 1),     # Check 1 pixel down
+	]
 
-		check_radius = 6  # Check within 6 pixels to detect collision at near edge
-
-		for dx_offset in range(-check_radius, check_radius + 1):
-			for dy_offset in range(-check_radius, check_radius + 1):
-				test_offset = (offset[0] + dx_offset, offset[1] + dy_offset)
-				if rotated_mask.overlap(rect_mask, test_offset) is not None:
-					return True
-
-		return False
-	else:
-		# Bike is facing left/right - use normal collision detection
-		# Check if masks overlap OR are adjacent (within 1 pixel)
-		overlap = rotated_mask.overlap(rect_mask, offset)
-		if overlap is not None:
+	for adj_offset in adjacent_checks:
+		if rotated_mask.overlap(rect_mask, adj_offset) is not None:
 			return True
 
-		# Also check adjacent positions to prevent tunneling
-		adjacent_checks = [
-			(offset[0] - 1, offset[1]),     # Check 1 pixel left
-			(offset[0] + 1, offset[1]),     # Check 1 pixel right
-			(offset[0], offset[1] - 1),     # Check 1 pixel up
-			(offset[0], offset[1] + 1),     # Check 1 pixel down
-		]
-
-		for adj_offset in adjacent_checks:
-			if rotated_mask.overlap(rect_mask, adj_offset) is not None:
-				return True
-
-		return False
+	return False
 
 def draw_bike_glow(bike, alpha=80):
 	"""Draw a faint oval glow underneath a bike."""
@@ -1253,18 +1448,22 @@ def draw_sprites():
 	player2.render(WIN, blit_bike_with_front_at, back_margin=4)
 
 def draw_trails():
+	# Trail points are stored as the pivot (center of 5x5 block)
+	# Need to draw rectangle with top-left at pivot - 2
 	for point in player1.trail:
+		top_left = (point[0] - 2, point[1] - 2)
 		if theme == "RECONFIGURED":
-			pygame.draw.rect(WIN, GREEN, (*point, BLOCK_SIZE, BLOCK_SIZE))
+			pygame.draw.rect(WIN, GREEN, (*top_left, BLOCK_SIZE, BLOCK_SIZE))
 		else:
-			pygame.draw.rect(WIN, BLUE, (*point, BLOCK_SIZE, BLOCK_SIZE))
+			pygame.draw.rect(WIN, BLUE, (*top_left, BLOCK_SIZE, BLOCK_SIZE))
 	for point in player2.trail:
+		top_left = (point[0] - 2, point[1] - 2)
 		if theme == "ARES":
-			pygame.draw.rect(WIN, RED, (*point, BLOCK_SIZE, BLOCK_SIZE))
+			pygame.draw.rect(WIN, RED, (*top_left, BLOCK_SIZE, BLOCK_SIZE))
 		elif theme == "RECONFIGURED":
-			pygame.draw.rect(WIN, YELLOW, (*point, BLOCK_SIZE, BLOCK_SIZE))
+			pygame.draw.rect(WIN, YELLOW, (*top_left, BLOCK_SIZE, BLOCK_SIZE))
 		else:
-			pygame.draw.rect(WIN, ORANGE, (*point, BLOCK_SIZE, BLOCK_SIZE))
+			pygame.draw.rect(WIN, ORANGE, (*top_left, BLOCK_SIZE, BLOCK_SIZE))
 
 def draw_debug_hitboxes():
 	"""Draw debug visualization showing pixel-perfect mask-based hitboxes."""
@@ -1330,6 +1529,13 @@ def draw_debug_hitboxes():
 		except:
 			# If outline fails (e.g., empty mask), draw a small marker at the center
 			pygame.draw.circle(WIN, color, (int(center_x), int(center_y)), 3, 1)
+
+		# Draw pivot point marker (back center) - always visible in debug mode
+		# This is the point that should stay fixed when the bike turns
+		pygame.draw.circle(WIN, (255, 0, 255), (int(back_center_x), int(back_center_y)), 5, 2)  # Magenta circle
+		# Draw a crosshair at the pivot point for better visibility
+		pygame.draw.line(WIN, (255, 0, 255), (int(back_center_x) - 7, int(back_center_y)), (int(back_center_x) + 7, int(back_center_y)), 2)
+		pygame.draw.line(WIN, (255, 0, 255), (int(back_center_x), int(back_center_y) - 7), (int(back_center_x), int(back_center_y) + 7), 2)
 
 	# Player 1 hitboxes
 	if theme == "RECONFIGURED":
@@ -1454,7 +1660,8 @@ def spawn_powerup():
 		# Avoid trails - check if powerup overlaps with any trail positions
 		if not overlap:
 			for trail_pos in player1.trail + player2.trail:
-				tx, ty = trail_pos
+				# Trail pos is pivot (center), convert to top-left for collision check
+				tx, ty = trail_pos[0] - 2, trail_pos[1] - 2
 				# Check if powerup rectangle overlaps with trail block
 				if (x < tx + BLOCK_SIZE and x + size > tx and
 				    y < ty + BLOCK_SIZE and y + size > ty):
@@ -1491,7 +1698,8 @@ def check_trail_powerup_collisions(current_time):
 	for pu in powerups[:]:
 		# Check if player1's trail crosses this power-up
 		for trail_pos in player1.trail:
-			tx, ty = trail_pos
+			# Trail pos is pivot (center), convert to top-left for collision check
+			tx, ty = trail_pos[0] - 2, trail_pos[1] - 2
 			# Check if trail block overlaps with power-up
 			if (tx < pu.x + pu.size and tx + BLOCK_SIZE > pu.x and
 			    ty < pu.y + pu.size and ty + BLOCK_SIZE > pu.y):
@@ -1505,7 +1713,8 @@ def check_trail_powerup_collisions(current_time):
 
 		# Check if player2's trail crosses this power-up
 		for trail_pos in player2.trail:
-			tx, ty = trail_pos
+			# Trail pos is pivot (center), convert to top-left for collision check
+			tx, ty = trail_pos[0] - 2, trail_pos[1] - 2
 			# Check if trail block overlaps with power-up
 			if (tx < pu.x + pu.size and tx + BLOCK_SIZE > pu.x and
 			    ty < pu.y + pu.size and ty + BLOCK_SIZE > pu.y):
@@ -1514,7 +1723,7 @@ def check_trail_powerup_collisions(current_time):
 				break
 
 def countdown():
-	global current_track
+	global current_track, show_collision_hitbox
 
 	if theme == "ARES":
 		if init.exists():
@@ -1562,6 +1771,9 @@ def countdown():
 		draw_sprites()
 		if show_debug_hitboxes:
 			draw_debug_hitboxes()
+		if show_collision_hitbox:
+			draw_accurate_collision_hitbox(player1)
+			draw_accurate_collision_hitbox(player2)
 		draw_scoreboard()
 		if theme == "ARES":
 			show_message(str(i), "", DARKER_RED)
@@ -1587,6 +1799,9 @@ def countdown():
 	draw_sprites()
 	if show_debug_hitboxes:
 		draw_debug_hitboxes()
+	if show_collision_hitbox:
+		draw_accurate_collision_hitbox(player1)
+		draw_accurate_collision_hitbox(player2)
 	draw_scoreboard()
 	if theme == "ARES":
 		show_message("GO!", "", DARKER_RED)
@@ -1666,6 +1881,9 @@ def p1_win():
 	draw_sprites()
 	if show_debug_hitboxes:
 		draw_debug_hitboxes()
+	if show_collision_hitbox:
+		draw_accurate_collision_hitbox(player1)
+		draw_accurate_collision_hitbox(player2)
 	draw_scoreboard()
 	pygame.display.update()
 
@@ -1779,6 +1997,9 @@ def p2_win():
 	draw_sprites()
 	if show_debug_hitboxes:
 		draw_debug_hitboxes()
+	if show_collision_hitbox:
+		draw_accurate_collision_hitbox(player1)
+		draw_accurate_collision_hitbox(player2)
 	draw_scoreboard()
 	pygame.display.update()
 
@@ -1952,6 +2173,12 @@ def ai_control(current_game_time):
 		# Turn up or down
 		new_dir = dirs["DOWN"] if pos_y < 450 else dirs["UP"]
 		if not player2.is_zigzag(new_dir, dirs, current_game_time):
+			# Adjust position to maintain back pivot point
+			sprite_width = player2.sprite.get_width()
+			# Add trail point at current position BEFORE adjusting for turn
+			# This ensures trail continuity when position shifts
+			trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+			player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, new_dir, sprite_width)
 			player2.last_turn_direction = player2.dir
 			player2.dir = new_dir
 			player2.last_turn_time = current_game_time
@@ -1960,6 +2187,12 @@ def ai_control(current_game_time):
 		# Turn up or down
 		new_dir = dirs["DOWN"] if pos_y < 450 else dirs["UP"]
 		if not player2.is_zigzag(new_dir, dirs, current_game_time):
+			# Adjust position to maintain back pivot point
+			sprite_width = player2.sprite.get_width()
+			# Add trail point at current position BEFORE adjusting for turn
+			# This ensures trail continuity when position shifts
+			trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+			player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, new_dir, sprite_width)
 			player2.last_turn_direction = player2.dir
 			player2.dir = new_dir
 			player2.last_turn_time = current_game_time
@@ -1968,6 +2201,12 @@ def ai_control(current_game_time):
 		# Turn left or right
 		new_dir = dirs["RIGHT"] if pos_x < 450 else dirs["LEFT"]
 		if not player2.is_zigzag(new_dir, dirs, current_game_time):
+			# Adjust position to maintain back pivot point
+			sprite_width = player2.sprite.get_width()
+			# Add trail point at current position BEFORE adjusting for turn
+			# This ensures trail continuity when position shifts
+			trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+			player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, new_dir, sprite_width)
 			player2.last_turn_direction = player2.dir
 			player2.dir = new_dir
 			player2.last_turn_time = current_game_time
@@ -1976,6 +2215,12 @@ def ai_control(current_game_time):
 		# Turn left or right
 		new_dir = dirs["RIGHT"] if pos_x < 450 else dirs["LEFT"]
 		if not player2.is_zigzag(new_dir, dirs, current_game_time):
+			# Adjust position to maintain back pivot point
+			sprite_width = player2.sprite.get_width()
+			# Add trail point at current position BEFORE adjusting for turn
+			# This ensures trail continuity when position shifts
+			trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+			player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, new_dir, sprite_width)
 			player2.last_turn_direction = player2.dir
 			player2.dir = new_dir
 			player2.last_turn_time = current_game_time
@@ -2153,6 +2398,12 @@ def ai_control(current_game_time):
 
 			# Check if this direction is safe and not a zigzag
 			if not will_collide(player2.pos, target_dir, steps=15):# and not player2.is_zigzag(target_dir, dirs, current_game_time):
+				# Adjust position to maintain back pivot point
+				sprite_width = player2.sprite.get_width()
+				# Add trail point at current position BEFORE adjusting for turn
+				# This ensures trail continuity when position shifts
+				trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+				player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, target_dir, sprite_width)
 				player2.last_turn_direction = player2.dir
 				player2.dir = target_dir
 				player2.last_turn_time = current_game_time
@@ -2202,6 +2453,12 @@ def ai_control(current_game_time):
 				best_dir = direction
 
 		if best_dir:# and not player2.is_zigzag(best_dir, dirs, current_game_time):
+			# Adjust position to maintain back pivot point
+			sprite_width = player2.sprite.get_width()
+			# Add trail point at current position BEFORE adjusting for turn
+			# This ensures trail continuity when position shifts
+			trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+			player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, best_dir, sprite_width)
 			player2.last_turn_direction = player2.dir
 			player2.dir = best_dir
 			player2.last_turn_time = current_game_time
@@ -2284,21 +2541,27 @@ def step_move_player(bike, other_bike, effective_speed, sprite_width, sprite_hei
 
 		# Check other bike's trail (all positions) using pixel-perfect mask collision
 		for trail_pos in other_bike.trail:
-			trail_rect = pygame.Rect(trail_pos[0], trail_pos[1], BLOCK_SIZE, BLOCK_SIZE)
+			# Trail positions are stored as pivot (center), convert to top-left
+			trail_top_left_x = trail_pos[0] - 2
+			trail_top_left_y = trail_pos[1] - 2
+			trail_rect = pygame.Rect(trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE)
 			# Quick AABB rejection test - skip expensive mask check if not close
 			if bike_aabb_broad.colliderect(trail_rect):
 				# Use pixel-perfect mask collision detection
-				if check_mask_collision_with_rect(bike, trail_pos[0], trail_pos[1], BLOCK_SIZE, BLOCK_SIZE, sprite_width, test_pos=(test_x, test_y)):
+				if check_mask_collision_with_rect(bike, trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE, sprite_width, test_pos=(test_x, test_y)):
 					return True
 
 		# Check own trail (skip recent positions to avoid false collisions)
 		own_trail_to_check = bike.trail[:-TRAIL_SAFETY_MARGIN] if len(bike.trail) > TRAIL_SAFETY_MARGIN else []
 		for trail_pos in own_trail_to_check:
-			trail_rect = pygame.Rect(trail_pos[0], trail_pos[1], BLOCK_SIZE, BLOCK_SIZE)
+			# Trail positions are stored as pivot (center), convert to top-left
+			trail_top_left_x = trail_pos[0] - 2
+			trail_top_left_y = trail_pos[1] - 2
+			trail_rect = pygame.Rect(trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE)
 			# Quick AABB rejection test - skip expensive mask check if not close
 			if bike_aabb_broad.colliderect(trail_rect):
 				# Use pixel-perfect mask collision detection
-				if check_mask_collision_with_rect(bike, trail_pos[0], trail_pos[1], BLOCK_SIZE, BLOCK_SIZE, sprite_width, test_pos=(test_x, test_y)):
+				if check_mask_collision_with_rect(bike, trail_top_left_x, trail_top_left_y, BLOCK_SIZE, BLOCK_SIZE, sprite_width, test_pos=(test_x, test_y)):
 					return True
 
 		# Check obstacle collisions using pixel-perfect mask collision
@@ -2401,20 +2664,96 @@ def step_move_player(bike, other_bike, effective_speed, sprite_width, sprite_hei
 
 		# Add trail point every BLOCK_SIZE pixels to ensure continuous trail
 		if distance_since_last_trail >= BLOCK_SIZE:
-			new_pos = (int(bike.pos[0]), int(bike.pos[1]))
+			trail_start = get_trail_start_pos(bike.pos, bike.dir)
+			new_pos = (int(trail_start[0]), int(trail_start[1]))
 			bike.add_trail_point(new_pos)
 			distance_since_last_trail = 0.0
 
 	# Add final trail point if we haven't added one recently
 	if distance_since_last_trail > 0:
-		new_pos = (int(bike.pos[0]), int(bike.pos[1]))
+		trail_start = get_trail_start_pos(bike.pos, bike.dir)
+		new_pos = (int(trail_start[0]), int(trail_start[1]))
 		bike.add_trail_point(new_pos)
 
 	return collided_player
 
+def draw_accurate_collision_hitbox(bike, sprite_width=None, back_margin=4):
+	"""Draw the exact collision hitbox used by the mask-based collision detection system.
+
+	This visualizes:
+	- Yellow rectangle: Bounding box of the rotated sprite
+	- Green outline: Pixel-perfect mask outline (exact collision shape)
+	- Red dot: Sprite center
+	- Blue dot: Back position (where trail is placed)
+	"""
+	import math
+
+	# Get sprite width based on theme if not provided
+	if sprite_width is None:
+		if theme == "LEGACY" or theme == "ARES" or theme == "UPRISING":
+			sprite_width = legacy_width
+		elif theme == "RECONFIGURED":
+			sprite_width = reconfigured_width
+		elif theme == "82":
+			sprite_width = width_82
+		else:
+			sprite_width = 30  # fallback
+
+	dx, dy = bike.dir
+	mag = math.hypot(dx, dy)
+	if mag == 0:
+		return  # Bike not moving yet
+
+	# Calculate the exact position using the SAME logic as collision detection
+	# This is critical - must match would_collide() exactly
+
+	# 1. Back center (center of the 5x5 trail block)
+	back_center_x = bike.pos[0] + 2
+	back_center_y = bike.pos[1] + 2
+
+	# 2. Calculate rotation angle
+	rad = math.atan2(-dy, dx)
+	angle_deg = math.degrees(rad)
+
+	# 3. Vector from back to sprite center (unrotated)
+	local_center = pygame.math.Vector2((sprite_width/2 - back_margin, 0))
+
+	# 4. Rotate that vector
+	rotated_center = local_center.rotate(-angle_deg)
+
+	# 5. Compute sprite center position
+	center_x = back_center_x + rotated_center.x
+	center_y = back_center_y + rotated_center.y
+
+	# 6. Rotate sprite and create mask (same as collision detection)
+	rotated_sprite = pygame.transform.rotate(bike.sprite, angle_deg)
+	rotated_mask = pygame.mask.from_surface(rotated_sprite)
+
+	# 7. Get bike rect (same as collision detection)
+	bike_rect = rotated_sprite.get_rect(center=(center_x, center_y))
+
+	# Draw the bounding rectangle (yellow)
+	pygame.draw.rect(WIN, (255, 255, 0), bike_rect, 2)
+
+	# Draw the pixel-perfect mask outline (green)
+	try:
+		outline = rotated_mask.outline()
+		if outline and len(outline) > 2:
+			# Convert mask-local coordinates to world coordinates
+			world_outline = [(bike_rect.left + px, bike_rect.top + py) for px, py in outline]
+			pygame.draw.lines(WIN, (0, 255, 0), True, world_outline, 2)
+	except:
+		pass  # If outline fails, just skip it
+
+	# Draw center point (red)
+	pygame.draw.circle(WIN, (255, 0, 0), (int(center_x), int(center_y)), 3)
+
+	# Draw back position (blue)
+	pygame.draw.circle(WIN, (0, 0, 255), (int(back_center_x), int(back_center_y)), 3)
+
 def run_game():
 	"""Main game loop."""
-	global game_over, win_text, win_color, game_time_offset, last_powerup_spawn, show_ui_overlay, show_debug_hitboxes, current_track
+	global game_over, win_text, win_color, game_time_offset, last_powerup_spawn, show_ui_overlay, show_debug_hitboxes, show_collision_hitbox, current_track
 
 	# --- Start Screen ---
 	main_menu()
@@ -2422,6 +2761,7 @@ def run_game():
 	game_over = False
 	show_ui_overlay = True  # Toggle for showing/hiding win message and scoreboard
 	show_debug_hitboxes = False  # Toggle for debug hitbox visualization
+	show_collision_hitbox = False  # Toggle for accurate collision hitbox visualization
 	while running:
 		if not game_over:
 			clock.tick(60)
@@ -2433,6 +2773,8 @@ def run_game():
 				elif event.type == pygame.KEYDOWN:
 					if event.key == pygame.K_h:
 						show_debug_hitboxes = not show_debug_hitboxes
+					elif event.key == pygame.K_c:
+						show_collision_hitbox = not show_collision_hitbox
 
 			keys = pygame.key.get_pressed()
 
@@ -2462,6 +2804,12 @@ def run_game():
 
 						# Only apply turn if not a zigzag
 						if new_dir is not None: #and not player1.is_zigzag(new_dir, dirs, current_time):
+							# Adjust position to maintain back pivot point
+							sprite_width = player1.sprite.get_width()
+							# Add trail point at current position BEFORE adjusting for turn
+							# This ensures trail continuity when position shifts
+							trail_pos = get_trail_start_pos(player1.pos, player1.dir); player1.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+							player1.pos = adjust_pos_for_turn(player1.pos, player1.dir, new_dir, sprite_width)
 							player1.last_turn_direction = player1.dir
 							player1.dir = new_dir
 							player1.last_turn_time = current_time
@@ -2489,6 +2837,12 @@ def run_game():
 
 							# Only apply turn if not a zigzag
 							if new_dir is not None:# and not player2.is_zigzag(new_dir, dirs, current_time):
+								# Adjust position to maintain back pivot point
+								sprite_width = player2.sprite.get_width()
+								# Add trail point at current position BEFORE adjusting for turn
+								# This ensures trail continuity when position shifts
+								trail_pos = get_trail_start_pos(player2.pos, player2.dir); player2.add_trail_point((int(trail_pos[0]), int(trail_pos[1])))
+								player2.pos = adjust_pos_for_turn(player2.pos, player2.dir, new_dir, sprite_width)
 								player2.last_turn_direction = player2.dir
 								player2.dir = new_dir
 								player2.last_turn_time = current_time
@@ -2526,6 +2880,9 @@ def run_game():
 				draw_sprites()
 				if show_debug_hitboxes:
 					draw_debug_hitboxes()
+				if show_collision_hitbox:
+					draw_accurate_collision_hitbox(player1)
+					draw_accurate_collision_hitbox(player2)
 				draw_scoreboard()
 				pygame.display.update()
 				if theme == "82":
@@ -2616,6 +2973,9 @@ def run_game():
 				draw_sprites()
 				if show_debug_hitboxes:
 					draw_debug_hitboxes()
+				if show_collision_hitbox:
+					draw_accurate_collision_hitbox(player1)
+					draw_accurate_collision_hitbox(player2)
 				draw_scoreboard()
 				pygame.display.update()
 				if theme == "82":
@@ -2686,6 +3046,9 @@ def run_game():
 			draw_sprites()
 			if show_debug_hitboxes:
 				draw_debug_hitboxes()
+			if show_collision_hitbox:
+				draw_accurate_collision_hitbox(player1)
+				draw_accurate_collision_hitbox(player2)
 			draw_scoreboard()
 			pygame.display.update()
 
