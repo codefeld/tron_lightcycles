@@ -578,18 +578,96 @@ def difficulty_menu():
 						BLOCK_SIZE = 5
 						difficulty_menu_running = False
 						waiting = False
-						theme_menu()
+						obstacles_menu()
 					elif event.key == pygame.K_2:
 						difficulty = "CHALLENGE"
 						SPEED = 8
 						BLOCK_SIZE = 5
 						difficulty_menu_running = False
 						waiting = False
-						theme_menu()
+						obstacles_menu()
 					elif event.key == pygame.K_ESCAPE:
 						difficulty_menu_running = False
 						waiting = False
 						main_menu()
+
+def obstacles_menu():
+	global SPEED, BLOCK_SIZE, difficulty, enable_obstacles
+
+	obstacle_menu_running = True
+
+	while obstacle_menu_running:
+		if theme == "82":
+			WIN.blit(background_82, (0, 0))
+		elif theme == "LEGACY":
+			WIN.blit(legacy_background, (0, 0))
+		elif theme == "ARES":
+			WIN.blit(ares_background, (0, 0))
+		elif theme == "RECONFIGURED":
+			WIN.blit(reconfigured_background, (0, 0))
+		elif theme == "UPRISING":
+			WIN.blit(legacy_background, (0, 0))
+		show_message("ENABLE OBSTACLES?", "Press \"1\" for \"YES\" or \"2\" for \"NO\"", message_color)
+		waiting = True
+		while waiting:
+			for event in pygame.event.get():
+				if event.type == pygame.QUIT:
+					pygame.quit()
+					sys.exit()
+				if event.type == pygame.KEYDOWN:
+					if event.key == pygame.K_1:
+						enable_obstacles = True
+						obstacle_menu_running = False
+						waiting = False
+						powerups_menu()
+					elif event.key == pygame.K_2:
+						enable_obstacles = False
+						obstacle_menu_running = False
+						waiting = False
+						powerups_menu()
+					elif event.key == pygame.K_ESCAPE:
+						obstacle_menu_running = False
+						waiting = False
+						difficulty_menu()
+
+def powerups_menu():
+	global SPEED, BLOCK_SIZE, difficulty, enable_powerups
+
+	powerups_menu_running = True
+
+	while powerups_menu_running:
+		if theme == "82":
+			WIN.blit(background_82, (0, 0))
+		elif theme == "LEGACY":
+			WIN.blit(legacy_background, (0, 0))
+		elif theme == "ARES":
+			WIN.blit(ares_background, (0, 0))
+		elif theme == "RECONFIGURED":
+			WIN.blit(reconfigured_background, (0, 0))
+		elif theme == "UPRISING":
+			WIN.blit(legacy_background, (0, 0))
+		show_message("ENABLE POWERUPS?", "Press \"1\" for \"YES\" or \"2\" for \"NO\"", message_color)
+		waiting = True
+		while waiting:
+			for event in pygame.event.get():
+				if event.type == pygame.QUIT:
+					pygame.quit()
+					sys.exit()
+				if event.type == pygame.KEYDOWN:
+					if event.key == pygame.K_1:
+						enable_powerups = True
+						powerups_menu_running = False
+						waiting = False
+						theme_menu()
+					elif event.key == pygame.K_2:
+						enable_powerups = False
+						powerups_menu_running = False
+						waiting = False
+						theme_menu()
+					elif event.key == pygame.K_ESCAPE:
+						powerups_menu_running = False
+						waiting = False
+						obstacles_menu()
 
 def theme_menu():
 	global theme, BLUE, ORANGE, WHITE, font, small_font
@@ -668,7 +746,7 @@ def theme_menu():
 					elif event.key == pygame.K_ESCAPE:
 						theme_menu_running = False
 						waiting = False
-						difficulty_menu()
+						obstacles_menu()
 
 def draw_squircle(surface, center_x, center_y, size, color, roundness=0.7):
 	"""Draw a rounded rectangle."""
@@ -1590,7 +1668,8 @@ def reset_game():
 
 	reset_sprites()
 	clear_powerups()
-	generate_obstacles()
+	if enable_obstacles:
+		generate_obstacles()
 
 	game_over = False
 
@@ -1766,8 +1845,10 @@ def countdown():
 		if theme == "LEGACY" or theme == "ARES" or theme == "RECONFIGURED" or theme == "UPRISING":
 			draw_bike_glow(player1)
 			draw_bike_glow(player2)
-		draw_obstacles()
-		draw_powerups()
+		if enable_obstacles:
+			draw_obstacles()
+		if enable_powerups:
+			draw_powerups()
 		draw_sprites()
 		if show_debug_hitboxes:
 			draw_debug_hitboxes()
@@ -1794,8 +1875,10 @@ def countdown():
 	if theme == "LEGACY" or theme == "ARES" or theme == "RECONFIGURED" or theme == "UPRISING":
 		draw_bike_glow(player1)
 		draw_bike_glow(player2)
-	draw_obstacles()
-	draw_powerups()
+	if enable_obstacles:
+		draw_obstacles()
+	if enable_powerups:
+		draw_powerups()
 	draw_sprites()
 	if show_debug_hitboxes:
 		draw_debug_hitboxes()
@@ -1876,8 +1959,10 @@ def p1_win():
 		draw_bike_glow(player1)
 		draw_bike_glow(player2)
 	draw_trails()
-	draw_obstacles()
-	draw_powerups()
+	if enable_obstacles:
+		draw_obstacles()
+	if enable_powerups:
+		draw_powerups()
 	draw_sprites()
 	if show_debug_hitboxes:
 		draw_debug_hitboxes()
@@ -1992,8 +2077,10 @@ def p2_win():
 		draw_bike_glow(player1)
 		draw_bike_glow(player2)
 	draw_trails()
-	draw_obstacles()
-	draw_powerups()
+	if enable_obstacles:
+		draw_obstacles()
+	if enable_powerups:
+		draw_powerups()
 	draw_sprites()
 	if show_debug_hitboxes:
 		draw_debug_hitboxes()
@@ -2875,8 +2962,10 @@ def run_game():
 					draw_bike_glow(player1)
 					draw_bike_glow(player2)
 				draw_trails()
-				draw_obstacles()
-				draw_powerups()
+				if enable_obstacles:
+					draw_obstacles()
+				if enable_powerups:
+					draw_powerups()
 				draw_sprites()
 				if show_debug_hitboxes:
 					draw_debug_hitboxes()
@@ -2968,8 +3057,10 @@ def run_game():
 					draw_bike_glow(player1)
 					draw_bike_glow(player2)
 				draw_trails()
-				draw_obstacles()
-				draw_powerups()
+				if enable_obstacles:
+					draw_obstacles()
+				if enable_powerups:
+					draw_powerups()
 				draw_sprites()
 				if show_debug_hitboxes:
 					draw_debug_hitboxes()
@@ -3041,8 +3132,10 @@ def run_game():
 				draw_bike_glow(player1)
 				draw_bike_glow(player2)
 			draw_trails()
-			draw_obstacles()
-			draw_powerups()
+			if enable_obstacles:
+				draw_obstacles()
+			if enable_powerups:
+				draw_powerups()
 			draw_sprites()
 			if show_debug_hitboxes:
 				draw_debug_hitboxes()
@@ -3061,8 +3154,10 @@ def run_game():
 					draw_bike_glow(player1)
 					draw_bike_glow(player2)
 				draw_trails()
-				draw_obstacles()
-				draw_powerups()
+				if enable_obstacles:
+					draw_obstacles()
+				if enable_powerups:
+					draw_powerups()
 				draw_sprites()
 				if show_debug_hitboxes:
 					draw_debug_hitboxes()
@@ -3090,8 +3185,10 @@ def run_game():
 					draw_bike_glow(player1)
 					draw_bike_glow(player2)
 				draw_trails()
-				draw_obstacles()
-				draw_powerups()
+				if enable_obstacles:
+					draw_obstacles()
+				if enable_powerups:
+					draw_powerups()
 				draw_sprites()
 				if show_debug_hitboxes:
 					draw_debug_hitboxes()
