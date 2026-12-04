@@ -2866,10 +2866,10 @@ def run_game():
 			keys = pygame.key.get_pressed()
 
 			current_time = pygame.time.get_ticks() - game_time_offset
-
-			if current_time - last_powerup_spawn > POWERUP_SPAWN_INTERVAL:
-				spawn_powerup()
-				last_powerup_spawn = current_time
+			if enable_powerups:
+				if current_time - last_powerup_spawn > POWERUP_SPAWN_INTERVAL:
+					spawn_powerup()
+					last_powerup_spawn = current_time
 
 			# Player 1 (WASD) — Disable turning if frozen
 			if not player1.is_frozen(current_time):
